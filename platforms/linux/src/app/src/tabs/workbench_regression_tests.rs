@@ -169,6 +169,9 @@ fn tools_receipts_stay_bound_to_preview_and_undo_remains_guarded() {
     pump_until(|| ui.state.borrow().preview.as_deref() == Some("operation-a"));
     let old_rows = ui.outputs.first_child().unwrap();
     assert!(ui.execute.is_sensitive());
+    let preview_status = ui.status.text();
+    let mut updated = capability;
+    updated.detail = "Refreshed capability".into();
     ui.state.borrow_mut().requests.begin("capabilities", "caps");
     engine
         .borrow_mut()
@@ -178,9 +181,17 @@ fn tools_receipts_stay_bound_to_preview_and_undo_remains_guarded() {
             message: "Capabilities (fixture)".into(),
             operation_id: None,
             outputs: vec![],
-            capabilities: vec![capability],
+            capabilities: vec![updated],
         }));
-    pump_until(|| ui.status.text().contains("Capabilities (fixture)"));
+    // Background capability refreshes must preserve the visible operation status.
+    pump_until(|| {
+        ui.state
+            .borrow()
+            .capabilities
+            .iter()
+            .any(|item| item.detail == "Refreshed capability")
+    });
+    assert_eq!(ui.status.text(), preview_status);
     assert_eq!(ui.outputs.first_child().unwrap(), old_rows);
     assert_eq!(ui.state.borrow().preview.as_deref(), Some("operation-a"));
     assert!(ui.execute.is_sensitive());

@@ -1586,7 +1586,8 @@ fn status_counts(conn: &fileid_sqlite::Connection, active: &str) -> StatusCounts
         .query_row(
             "SELECT COUNT(*) FROM files WHERE kind IN ('image','video','pdf','doc','audio','model') \
              AND failed = 0 AND (kind != 'model' OR lower(path_text) LIKE '%.obj') \
-             AND (vlm_full_model IS NULL OR vlm_full_model <> ?1)",
+             AND (vlm_full_model IS NULL OR vlm_full_model <> ?1
+                  OR length(trim(coalesce(vlm_description, ''), char(9,10,13,32))) = 0)",
             fileid_sqlite::params![active],
             |r| r.get(0),
         )
@@ -2205,14 +2206,15 @@ mod recommendation_tests {
                 (1, 'image', 'a.jpg', 0, NULL, 'model-a', 'model-a'),
                 (2, 'image', 'b.jpg', 0, 'legacy', 'model-a', NULL),
                 (3, 'image', 'c.jpg', 0, 'other', 'model-b', 'model-b'),
-                (4, 'video', 'd.mp4', 0, 'done', 'model-a', 'model-a');
+                (4, 'video', 'd.mp4', 0, 'done', 'model-a', 'model-a'),
+                (5, 'image', 'e.jpg', 0, char(9,10,13,32), 'model-a', 'model-a');
             INSERT INTO persons VALUES (NULL, 'Ada', NULL);",
         )
         .unwrap();
 
         let counts = status_counts(&conn, "model-a");
-        assert_eq!(counts.total_files, 4);
-        assert_eq!(counts.pending, 2);
+        assert_eq!(counts.total_files, 5);
+        assert_eq!(counts.pending, 4);
         assert_eq!(counts.named_people, 1);
     }
 

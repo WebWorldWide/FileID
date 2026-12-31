@@ -152,7 +152,7 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
     let query = entry(&catalog, "Search files and videos");
     query.set_text("photo-fixture");
     query.emit_activate();
-    wait(|| text(&catalog).contains(source.to_str().unwrap()));
+    wait(|| text(&catalog).contains(source.file_name().unwrap().to_str().unwrap()));
     first_with_class(&catalog, "v3-rail").emit_clicked();
     button(&catalog, "+ Add chapter").emit_clicked();
     entry(&catalog, "Chapter title").set_text("Reviewed marker");
@@ -186,7 +186,7 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
     );
     {
         let conn = fileid_engine::db::open_writer(&db_path).unwrap();
-        conn.execute("INSERT INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,progress,error,created_at,updated_at) VALUES('fixture-index-job','catalogIndex','[1]','{}','paused',0,'Synthetic paused index; no model inference ran',0,0)",[]).unwrap();
+        conn.execute("INSERT INTO catalog_jobs(id,kind,file_ids_json,recipe_json,state,progress,error,created_at,updated_at) VALUES(?1,'catalogIndex','[1]','{}','paused',0,'Synthetic paused index; no model inference ran',0,0)",[fileid_engine::catalog_index::CatalogIndex::job_id()]).unwrap();
     }
     wait(|| text(&catalog).contains("Search index") && text(&catalog).contains("Paused"));
     job_buttons(&catalog)
@@ -196,8 +196,8 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
         .emit_clicked();
     wait(|| {
         read.query_row(
-            "SELECT state FROM catalog_jobs WHERE id='fixture-index-job'",
-            [],
+            "SELECT state FROM catalog_jobs WHERE id=?1",
+            [fileid_engine::catalog_index::CatalogIndex::job_id()],
             |r| r.get::<_, String>(0),
         )
         .unwrap()
@@ -207,8 +207,8 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
 
     button(&catalog, "Hybrid").emit_clicked();
     query.emit_activate();
-    wait(|| text(&catalog).contains("Using keyword search"));
-    wait(|| text(&catalog).contains(source.to_str().unwrap()));
+    wait(|| text(&catalog).to_lowercase().contains("keyword search"));
+    wait(|| text(&catalog).contains(source.file_name().unwrap().to_str().unwrap()));
 
     stack.set_visible_child_name("tools");
     tools_ui.use_destination(destination.to_str().unwrap());
@@ -221,18 +221,18 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
     first_check(&tools).unwrap().set_active(true);
     wait(|| button(&tools, "Preview").is_sensitive());
     button(&tools, "Preview").emit_clicked();
-    wait(|| button(&tools, "Export").is_sensitive());
+    wait(|| tools_ui.execute.is_sensitive());
     assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
     let dimension = descendants(&tools)
         .into_iter()
         .filter_map(|w| w.downcast::<gtk::SpinButton>().ok())
-        .next()
-        .unwrap();
+        .find(|field| field.adjustment().upper() == 8192.0)
+        .expect("photo longest-side control");
     dimension.set_value(1024.0);
-    assert!(!button(&tools, "Export").is_sensitive());
+    assert!(!tools_ui.execute.is_sensitive());
     button(&tools, "Preview").emit_clicked();
-    wait(|| button(&tools, "Export").is_sensitive());
-    button(&tools, "Export").emit_clicked();
+    wait(|| tools_ui.execute.is_sensitive());
+    tools_ui.execute.emit_clicked();
     wait(|| text(&tools).contains("Export complete"));
     let photo_export = destination.join("photo-fixture - Export.png");
     assert!(photo_export.is_file());
@@ -254,8 +254,8 @@ fn native_workbenches_round_trip_real_engine_in_disposable_xdg_state() {
     first_check(&tools).unwrap().set_active(true);
     wait(|| button(&tools, "Preview").is_sensitive());
     button(&tools, "Preview").emit_clicked();
-    wait(|| button(&tools, "Export").is_sensitive());
-    button(&tools, "Export").emit_clicked();
+    wait(|| tools_ui.execute.is_sensitive());
+    tools_ui.execute.emit_clicked();
     wait(|| text(&tools).contains("Export complete"));
     let chapter_export = destination.join("photo-fixture - Chapters.json");
     assert!(

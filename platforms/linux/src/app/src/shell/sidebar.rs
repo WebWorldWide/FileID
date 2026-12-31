@@ -528,7 +528,9 @@ fn scan_card(act: &Rc<dyn Fn(Action)>) -> (gtk::Box, ScanCard) {
     let act_pick = act.clone();
     pick_button.connect_clicked(move |_| act_pick(Action::PickFolder));
     pick.append(&pick_button);
-    pick.append(&label("Or drag a folder onto this window.", &["scan-sub"]));
+    let hint = label("Or drag a folder onto this window.", &["scan-sub"]);
+    hint.set_wrap(true);
+    pick.append(&hint);
     stack.add_named(&pick, Some("pick"));
 
     let pipeline = vbox(8);
@@ -789,6 +791,7 @@ mod tests {
         if !crate::display_test::init() {
             return;
         }
+        crate::theme::install();
         let sidebar = Sidebar::new(Rc::new(|_| {}));
         let (minimum, _, _, _) = sidebar.root.measure(gtk::Orientation::Horizontal, -1);
         assert!(minimum <= 232, "the sidebar asks for {minimum} px");
