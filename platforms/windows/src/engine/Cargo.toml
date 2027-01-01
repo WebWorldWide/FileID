@@ -89,7 +89,7 @@ libc = "0.2"
 # Windows-rs — IFileOperation, IFileOpenDialog, Windows.Media.Ocr (WinRT), IThumbnailProvider,
 # SetThreadExecutionState, Media Foundation IMFSourceReader, IPropertyStore,
 # GlobalMemoryStatusEx, Windows.Data.Pdf (Deep Analyze page images), the local time-zone offset (util::civil_time).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
