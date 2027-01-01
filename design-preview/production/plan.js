@@ -64,6 +64,12 @@ function analysisForecast(scan, start, now=Date.now()/1000) {
     ended.review="Finished \u00b7 review needed";
   }
   if(Object.hasOwn(ended,scan.phase)) { samples=[]; return {label:ended[scan.phase]}; }
+  if(scan.guard) {
+    samples=[];
+    if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
+    const label={memory:"Waiting for available memory",worker:"Retrying analysis",stall:"Restarting stalled analysis"};
+    return {label:label[scan.guard] || "Waiting to resume"};
+  }
   if(hybrid && saved>=total) return {label:"Finishing stage"};
   if(saved>=total) return {label:scan.primary ? "Verifying export" : "Complete"};
   if(!Number.isFinite(at) || now-at>maxReportGap) return {label:"Waiting for an update"};
@@ -101,7 +107,7 @@ function scanModels(scan,paused) {
   if(!scan.primary || !scan.fallback) return "";
   const modelName=id=>id==="inkling_2_mini_gguf_ud_iq3_xxs" ? "Inkling 2 Mini" :
     id==="qwen2_5_vl_7b_instruct_gguf_q4_k_m" ? "Qwen2.5-VL 7B" : displayName(id);
-  const fresh=!paused && Date.now()/1000-scan.at<=maxReportGap;
+  const fresh=!paused && !scan.guard && Date.now()/1000-scan.at<=maxReportGap;
   if(Number.isSafeInteger(scan.stageTotal)) {
     const n=value=>Number(value).toLocaleString();
     const active=phase=>fresh && scan.phase===phase;
@@ -155,6 +161,7 @@ function scanProgress() {
   const barTotal=secondary ? scan.stageTotal : total;
   const heading=stage ? `Visual analysis \u00b7 ${stage}` : "Visual analysis";
   const barLabel=secondary ? stage : "Saved descriptions";
+  const recovery=scan.guard && !paused && Date.now()/1000-at<=maxReportGap;
   const rate=hybrid ? "files/hr" : "saved/hr";
   const content=`<div class="scan-main">
       <div class="scan-heading"><strong>${heading}</strong>
@@ -168,7 +175,8 @@ function scanProgress() {
     <div class="scan-estimate">
       <strong class="analysis-eta">${esc(forecast.label)}</strong>
       ${date?`<span>${stage?stage+" ":""}${forecast.early?"early ETA":"ETA"} <time datetime="${date.toISOString()}">${esc(finish)}</time></span>`:""}
-      ${stage==="First pass"?"<span>Inkling review time excluded</span>":stage==="Blank retries"?"<span>Quality checks follow</span>":""}
+      ${recovery?`<span>Checkpoint saved \u00b7 automatic resume${scan.retry?` \u00b7 retry ${Number(scan.retry)}`:""}</span>`:""}
+      ${!recovery && stage==="First pass"?"<span>Inkling review time excluded</span>":!recovery && stage==="Blank retries"?"<span>Quality checks follow</span>":""}
       ${Number.isFinite(at)?`<time>Updated ${esc(dateText(at*1000))}</time>`:""}
     </div>${scanModels(scan,paused)}`;
   if(el.innerHTML!==content) el.innerHTML=content;

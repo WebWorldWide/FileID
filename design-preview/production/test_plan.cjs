@@ -167,4 +167,11 @@ assert.match(checking,/Inkling 2 Mini[\s\S]*8 flagged \+ 2 spot checks[\s\S]*Run
 assert.doesNotMatch(checking,/Verifying export/);
 assert.match(hybridReport(22,"review",{checked:10,checks:10,missed:2}),/2 checks unavailable/);
 assert.doesNotMatch(hybridReport(23,"paused"),/Running|ETA /);
+const waitingForRam=hybridReport(24,"primary",{guard:"memory",retry:1});
+assert.match(waitingForRam,/Waiting for available memory[\s\S]*automatic resume[\s\S]*retry 1/);
+assert.doesNotMatch(waitingForRam,/Running|ETA |files\/hr/);
+assert.match(hybridReport(25,"checks",{guard:"stall"}),/Restarting stalled analysis/);
+assert.match(hybridReport(26,"primary",{guard:"worker"}),/Retrying analysis/);
+assert.match(hybridReport(27,"primary",{guard:"memory",at:now-600}),/Waiting for an update/);
+assert.match(hybridReport(28,"primary"),/Running/);
 console.log("Dashboard ranking, refresh, escaping, navigation and training tasks passed.");

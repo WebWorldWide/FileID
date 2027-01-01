@@ -77,7 +77,7 @@ Regenerate [catalog.js](catalog.js) after changing the pinned catalogs. Tests ex
 
 The Tasks page shows saved descriptions, the number still without a description, elapsed time through the last report, saves per hour and a countdown to the estimated local finish date. This ETA covers visual analysis only. It excludes export verification and other project tasks. The count without a description includes pending and failed attempts. Expand **In progress** to see the latest note on each open workstream. A task can stay open for verification after its test process exits.
 
-The estimate uses successful saves since the first report. After ten minutes of observations it uses up to the last 30 minutes. A new total, a lower count or a reporting gap resets sampling. If the last report is over four and a half minutes old the dashboard waits for an update. Pauses, retries and file complexity can affect completion time. Only aggregate counts and timestamps are needed.
+The visual analysis estimate tracks completed files within the current stage. After ten minutes of observations it uses up to the last 30 minutes. A new total, a lower count or a reporting gap resets sampling. If the last report is over four and a half minutes old the dashboard waits for an update. Pauses, retries and file complexity can affect completion time. Only aggregate counts and timestamps are needed.
 
 ### Hybrid visual analysis
 
@@ -87,6 +87,31 @@ The estimate uses successful saves since the first report. After ten minutes of 
 2. Inkling 2 Mini retries only files that are still blank after the first pass.
 3. Inkling independently describes selected Qwen files in a separate catalog copy. Review includes earlier Qwen captions. Short descriptions (under 48 characters or six words), uncertainty phrases and heavy repetition trigger checks. These are screening rules, not measured confidence. Each media type contributes a reproducible 1% sample of its remaining captions, rounded up. Compare the results before accepting changes. The primary catalog retains the original Qwen captions.
 
-Construct `CaptionPass(database, checkpoint, review)` with three distinct local paths. The review path must be unused for a new run. Supply `run(analyze, publish, check)` with callbacks for engine launch, dashboard updates and drive or cancellation checks. The engine callback takes a payload and a boolean. When true, use the review copy and verify its read-only roots before running FileID. A stopped engine interrupts the pass. Resume using the same catalog, checkpoint and review paths.
+Construct `CaptionPass(database, checkpoint, review)` with three distinct local paths. The review path must be unused for a new run. Supply `run(analyze, publish, check)` with callbacks for engine launch, dashboard updates and drive or cancellation checks. The engine callback takes a payload and a boolean. When true, use the review copy and verify its read-only roots before running FileID. For manual recovery use the same catalog, checkpoint and review paths.
 
 Keep all three files and exports on the local results drive. The checkpoint records selection IDs, reasons and paths. Only counts, timing and model IDs go to the dashboard. Each stage computes its own ETA. The first-pass estimate excludes retries and independent checks. The dashboard counts missing descriptions and unavailable second opinions separately.
+
+### Automatic scan recovery
+
+The local Windows scan runner uses [scan_guard.py](scan_guard.py) around each `CaptionPass` batch. On Windows and Linux, it checks available physical RAM before starting a worker and every two seconds during inference. It waits below 5 GiB before starting. If free RAM drops below 3 GiB while running, it asks the worker to cancel and exit. After a pause, two samples of at least 5 GiB, 15 seconds apart, are required before launch. These defaults can be configured on `ScanGuard` for smaller machines. FileID's own model admission checks still apply.
+
+A worker exit, internal helper failure or 15 minutes without a higher processed count triggers recovery. The guard first requests a clean shutdown. Only the owned worker can be terminated after its shutdown grace period. Retry delays are 15 seconds, 1 minute, 3 minutes and 10 minutes, followed by the memory check. Low memory before launch waits without consuming retries. Each retry validates the catalog and read-only roots and reselects only unsaved IDs in the same stage. Quality checks stay in the review copy. Manual cancellation, a drive mismatch, invalid selections and exhausted retries stop the run with its checkpoint available.
+
+An integration can supply the local paths, checks, engine environment and dashboard writer without including private paths in source control.
+
+```python
+from scan_guard import ScanGuard, run_engine
+
+guard = ScanGuard(check, status)
+
+def launch(payload, review):
+    command, directory, environment = engine_for(payload["modelKind"], review)
+    run_engine(command, directory, environment, payload, guard)
+
+def analyze(payload, review):
+    guard.run(route, payload, review, launch, validate)
+
+route.run(analyze, publish, check)
+```
+
+`check()` raises for a stop request or disconnected drive. `validate(review)` verifies the appropriate read-only roots and catalog before retrying. `status(reason, attempt, free_mib)` forwards the guard state to the dashboard. Keep the current stage in `phase` and report the reason as `guard` and the count as `retry` until the reason clears. Reset `analysisStart` on each transition and continue heartbeats during waits. A stale report suppresses automatic recovery claims. Run `python -B -m unittest test_scan_guard test_visual_pass` and `node test_plan.cjs` for recovery and dashboard tests.
