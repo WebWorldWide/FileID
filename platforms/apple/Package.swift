@@ -31,7 +31,7 @@ let package = Package(
     ],
     dependencies: [
         // VLM inference for Deep Analyze + AI face clustering.
-        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.1"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0")
     ],
     targets: [
